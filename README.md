@@ -1,24 +1,16 @@
 # moray
-moray is an automated ripping tool for the Evil en Lucifer (EeL) website
-
-If you can't run it yourself, you can find all site content ripped at https://drive.google.com/drive/folders/1sf2emWVv_sRDuGfxdjNftihpIbohbMjh?usp=drive_link
+moray is an automated ripping tool for the Evil en Lucifer (EeL) website (shut down in 2027)
 
 ## Setup
 
-You need Python + nodriver + Chromium + ffmpeg
+You need Python + nodriver + Chromium + yt-dlp
 
 ## Run
 
-`moray.py [url]+` (can paste multiple urls separated by spaces)
-
-Optional argument `-a`, which lets you authenticate (needed to download some stuff)
-
-Downloads will all be in the same folder as script
+I don't want to explain it
 
 # LaIR
 LaIR (Listen and Insta-Rip) is a ripping tool for the Evil en Lucifer Android app
-
-If you can't run it yourself, you can find some of the app-exclusive content ripped at https://drive.google.com/drive/folders/1fogy6POlQJLAQoILEsKbOoSjfto-ggY7?usp=sharing
 
 ## Setup
 
