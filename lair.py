@@ -2,14 +2,25 @@ from mitmproxy import http
 import subprocess
 import datetime
 import os
+import time
 
 class StreamRipper:
+    def __init__(self):
+        self.last_seen = {}  # url -> when it was last requested
+
     def request(self, flow: http.HTTPFlow) -> None:
         if flow.request.method == "GET" and "stream.evilenlucifervk.com/stream/audio" in flow.request.pretty_url:
 
             url = flow.request.pretty_url
 
-            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            # The player asks for the same file repeatedly; only start one download
+            now = time.monotonic()
+            repeat = now - self.last_seen.get(url, -999) < 60
+            self.last_seen[url] = now
+            if repeat:
+                return
+
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             filename = f"stream_{timestamp}"
 
             print(f"\n[!] Stream intercepted! Starting yt-dlp for {filename}")
@@ -19,9 +30,11 @@ class StreamRipper:
             ytdlp_cmd = [
                 "yt-dlp"
             ]
+            if "range" in headers:
+                print(f"    -> App asked for {headers['range']}, downloading the whole file instead")
             for key, value in headers.items():
                 # We skip Host and Content-Length as ffmpeg calculates those itself
-                if key.lower() not in ['host', 'content-length']:
+                if key.lower() not in ['host', 'content-length', 'range', 'if-range']:
                     ytdlp_cmd.append("--add-headers")
                     ytdlp_cmd.append(f"{key}:{value}")
 

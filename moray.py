@@ -4,6 +4,7 @@ import nodriver as uc
 from pathlib import Path
 
 import re, subprocess, argparse, os, csv
+from datetime import datetime
 from random import randint
 
 def sanitize_filename(name: str) -> str:
@@ -11,6 +12,8 @@ def sanitize_filename(name: str) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1F]', '_', name)
 
     return name + '_' + str(randint(0, 999999)) # Random trailing number to avoid filename collisions
+
+NO_DASH = False  # set by --no-dash
 
 intercept_js = """
 window.captured_session = null;
@@ -67,6 +70,14 @@ HTMLMediaElement.prototype.play = function() {
     return originalPlay.apply(this, arguments);
 };
 """
+
+MAX_CLICKS = 5  # 60s each before a track is given up on
+ERROR_LOG = "errors.log"
+
+def log_error(message):
+    print(f"  ERROR: {message}")
+    with open(ERROR_LOG, "a", encoding="utf-8") as f:
+        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}\n")
 
 async def retry(what, attempt, interval=0.5, warn_every=20):
     """Call attempt() until it returns something truthy. Never gives up (Ctrl+C to quit)."""
@@ -141,7 +152,7 @@ async def rip_artist(browser, url):
     await tab.evaluate(mute_js)
     print("Network interceptors injected.")
 
-    downloaded = failed = 0
+    downloaded = failed = skipped = 0
     for index in range(len(album_cards)):
         # Element handles go stale when the page re-renders, so always re-find from the tab
         async def get_card():
@@ -239,7 +250,7 @@ async def rip_artist(browser, url):
                 return True
 
             session_data = None
-            while not session_data:
+            for attempt in range(1, MAX_CLICKS + 1):
                 await retry(f"play button for '{final_name}'", click_track)
                 for _ in range(120):  # give the slow site 60s before clicking again
                     res = await tab.evaluate("window.captured_session")
@@ -249,10 +260,23 @@ async def rip_artist(browser, url):
                         session_data = res
                         break
                     await asyncio.sleep(0.5)
-                else:
-                    print(f"  No session yet for '{final_name}'. Clicking again (or click it yourself).")
+                if session_data:
+                    break
+                print(f"  No session yet for '{final_name}' (try {attempt}/{MAX_CLICKS}).")
+
+            if not session_data:
+                log_error(f"no session: {url} | {folder_name} | {filename}")
+                failed += 1
+                i += 1
+                continue
 
             await tab.evaluate("window.captured_session = null;")
+
+            if NO_DASH and not session_data.get('stream_url'):
+                print("  DASH stream, skipping")
+                skipped += 1
+                i += 1
+                continue
 
             # 'v2' sessions give stream_url, 'v2-dash' ones give manifest_url (.mpd)
             stream_path = session_data.get('stream_url') or session_data['manifest_url']
@@ -288,10 +312,11 @@ async def rip_artist(browser, url):
             else:
                 print(f"  yt-dlp failed! Error:\n{result.stderr[-1000:]}")
                 failed += 1
+                log_error(f"yt-dlp failed: {url} | {folder_name} | {filename}")
             i += 1
 
-    print(f"------------------------\n{downloaded} downloaded, {failed} failed")
-    return downloaded > 0 and failed == 0
+    print(f"------------------------\n{downloaded} downloaded, {failed} failed, {skipped} DASH skipped")
+    return downloaded + skipped > 0 and failed == 0
 
 NOT_ATTEMPTED, SUCCESS, ERROR = "0", "1", "2"
 ARTIST_URL = "https://evilenlucifervk.com/artist?slug="
@@ -349,7 +374,10 @@ async def main():
     parser.add_argument("-l", "--list", help="File of artist slugs to work through")
     parser.add_argument("--status", default="status.csv", help="Progress file used with --list")
     parser.add_argument("--retry", action="store_true", help="With --list, redo the artists marked 2")
+    parser.add_argument("--no-dash", action="store_true", help="Skip tracks that come as DASH")
     args = parser.parse_args()
+    global NO_DASH
+    NO_DASH = args.no_dash
     if bool(args.urls) == bool(args.list):
         parser.error("give either URLs or --list")
 
